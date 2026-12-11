@@ -9,7 +9,7 @@ One panel, two ways to connect. Every user gets BOTH:
 ## Install / update (same one line for both)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/rima0222/Am_wg4/main/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/rima0222/x/main/install.sh | sudo bash
 ```
 (after you have pushed this folder to that repository) - or, from the unzipped folder:
 
