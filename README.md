@@ -1,4 +1,4 @@
-# AmneziaWG Panel  (v13: AmneziaWG + Xray Reality)
+# AmneziaWG Panel  (v14: AmneziaWG + Xray Reality + one-command management)
 
 One panel, two ways to connect. Every user gets BOTH:
 
@@ -6,35 +6,49 @@ One panel, two ways to connect. Every user gets BOTH:
 * **Xray VLESS + Reality** `vless://` link (TCP, looks like normal HTTPS) - for networks that block or
   throttle UDP, e.g. some mobile operators. Same quota, same expiry, same user list.
 
-## Install / update (same one line for both)
+## One line: install, update, check, uninstall
 
 ```bash
+# install - or update if it is already installed (panel code + Xray + AmneziaWG, configs untouched)
 curl -fsSL https://raw.githubusercontent.com/rima0222/x/main/install.sh | sudo bash
+
+# look without changing anything
+curl -fsSL https://raw.githubusercontent.com/rima0222/x/main/install.sh | sudo bash -s -- status
+curl -fsSL https://raw.githubusercontent.com/rima0222/x/main/install.sh | sudo bash -s -- check
+
+# remove everything (a backup of the user database is saved in /root first)
+curl -fsSL https://raw.githubusercontent.com/rima0222/x/main/install.sh | sudo bash -s -- uninstall --yes
 ```
-(after you have pushed this folder to that repository) - or, from the unzipped folder:
+
+After the first install there is also a local command (no internet needed to run it):
 
 ```bash
-sudo bash install.sh
+sudo awg-panel                 # menu
+sudo awg-panel status          # versions of panel / Xray / AmneziaWG, services, users, obfuscation profile
+sudo awg-panel check           # same + is a newer version available?
+sudo awg-panel update          # everything   |   update panel / xray / awg   for one part
+sudo awg-panel obf             # obfuscation profile;   obf junk on|off;   obf awg2 check|apply --yes|rollback
+sudo awg-panel diag            # why is CPU/RAM at 100%?
+sudo awg-panel uninstall       # --yes --purge --no-backup
 ```
 
-* **New server:** installs everything.
-* **Existing panel:** updates the code only. Server keys, port, users and AmneziaWG settings are NOT touched;
-  Xray is added next to it and every existing user automatically gets a link. Users keep their old config.
-* No Xray wanted? `AWG_XRAY=0 sudo bash install.sh`.
+What an update does (existing installation):
+* panel code -> newest from the repository; users, keys, port, admin login are NOT touched
+* AmneziaWG module + tools -> newest from the package repository; the tunnel is re-created ONLY if a new version
+  was really installed (users reconnect by themselves, no config changes), verified, rolled back if it fails
+* Xray -> newest release (SHA-256 checked); restarted only if a newer binary was installed
+* nothing happens (and nobody is disconnected) when everything is already the newest
+
+## Traffic pattern (anti-DPI)
+
+* Every NEW client config gets its own junk-packet pattern (Jc / Jmin / Jmax), stable per user - there is no single
+  fingerprint shared by all users. Client-side only: the server and old configs keep working. Switch: `awg-panel obf junk off`.
+* AmneziaWG 2.0 profile (S3/S4, header ranges): `awg-panel obf awg2 check` then `apply --yes`. This changes the server
+  parameters, so ALL users must import a new config - that is why it is a separate, explicit step.
+* Xray Reality is the second, independent transport (looks like HTTPS to a real website).
 
 ## Where users find their links
 
-Panel -> user -> **Config** (QR + link under the WireGuard config), or the user portal `/portal`.
-
-## Ops (on the server, as root)
-
-```bash
-bash /opt/awg-panel/ops/diag.sh > /root/diag.txt        # why is CPU/RAM at 100%?
-bash /opt/awg-panel/ops/xray-install.sh --update-binary # update Xray to the newest release
-bash /opt/awg-panel/ops/xray-install.sh --reconfigure   # new Reality keys/SNI (old vless links stop working)
-bash /opt/awg-panel/ops/guard.sh dry-run                # per-user connection limits (optional)
-bash /opt/awg-panel/ops/dns.sh bench                    # fastest DNS resolver from this server
-bash /opt/awg-panel/ops/upgrade-awg2.sh check           # AmneziaWG 2.0 capability check (optional)
-```
+Panel -> user -> **Config** (WireGuard config, then Xray QR + links), or the user portal `/portal`.
 
 Logs: `journalctl -u awg-panel -f`   `journalctl -u awg-xray -f`

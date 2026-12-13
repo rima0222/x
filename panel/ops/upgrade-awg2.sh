@@ -27,11 +27,12 @@ need_root() { [ "$(id -u)" -eq 0 ] || { err "run as root"; exit 1; }; }
 rand() { shuf -i "$1-$2" -n 1; }
 
 gen_params() {
-  # S1 + 56 must differ from S2 (protocol rule); S1,S2,S3 in 15..150, S4 small (it is added to EVERY data packet)
-  JC="$(rand 4 8)"; JMIN=40; JMAX="$(rand 200 900)"
-  S1="$(rand 15 150)"; S2="$(rand 15 150)"
-  while [ $(( S1 + 56 )) -eq "$S2" ]; do S2="$(rand 15 150)"; done
-  S3="$(rand 15 150)"; S4="$(rand 8 24)"
+  # Ranges taken from the AmneziaWG 2.0 docs and the community installers (all of them accept these):
+  #   Jc 3-6, Jmin 64-89, Jmax = Jmin+50..250, S1/S2 15-64 with S1+56 != S2, S3 15-55, S4 8-24 (S4 is added to EVERY data packet)
+  JC="$(rand 3 6)"; JMIN="$(rand 64 89)"; JMAX=$(( JMIN + $(rand 50 250) ))
+  S1="$(rand 15 64)"; S2="$(rand 15 64)"
+  while [ $(( S1 + 56 )) -eq "$S2" ]; do S2="$(rand 15 64)"; done
+  S3="$(rand 15 55)"; S4="$(rand 8 24)"
   # four NON-overlapping ranges, every value inside 5..2147483647: split 100000..~1.9e9 into four
   # 480M-wide buckets and put one range (50k..400k wide) at a random spot inside each bucket
   local i lo start width

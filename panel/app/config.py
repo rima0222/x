@@ -66,6 +66,12 @@ XRAY_PUBLIC_KEY = get("XRAY_PUBLIC_KEY", "")
 XRAY_SHORT_ID = get("XRAY_SHORT_ID", "")
 XRAY_FP = get("XRAY_FP", "chrome")
 
+# Per-user junk-packet pattern. Jc/Jmin/Jmax only exist on the CLIENT side (a plain WireGuard server
+# even ignores them), so every generated client config gets its own stable random values: there is no
+# single "Jc=4, Jmin=40, Jmax=70" fingerprint shared by all users, and the server needs no change.
+# "0" = every user gets the server-wide AWG_JC/JMIN/JMAX values (old behaviour).
+RANDOMIZE_JUNK = get("AWG_RANDOMIZE_JUNK", "1") == "1"
+
 # AmneziaWG 2.0 extras. Empty = not emitted, i.e. the classic 1.x profile keeps working
 # exactly as before. ops/upgrade-awg2.sh fills these in (and the server conf) together.
 #   S3 = random prefix on Cookie packets, S4 = random prefix on Data packets

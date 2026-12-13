@@ -28,6 +28,7 @@ set_env() {
 }
 
 MODE=""
+BIN_CHANGED=0
 for a in "$@"; do case "$a" in --update-binary) MODE=update ;; --reconfigure) MODE=reconfigure ;; esac; done
 
 [ "${AWG_XRAY:-1}" = "0" ] && { log "skipped (AWG_XRAY=0)"; exit 0; }
@@ -46,6 +47,11 @@ install_binary() {
   local tag tmp
   tag="$(curl -fsSL -m 20 https://api.github.com/repos/XTLS/Xray-core/releases/latest 2>/dev/null | grep -m1 '"tag_name"' | sed -E 's/.*"(v[0-9][^"]*)".*/\1/')"
   tag="${tag:-$PINNED_VERSION}"
+  if [ "$MODE" = "update" ] && [ -x "$XRAY_BIN" ]; then
+    local cur; cur="$("$XRAY_BIN" version 2>/dev/null | head -1 | awk '{print $2}')"
+    if [ -n "$cur" ] && [ "$cur" = "${tag#v}" ]; then log "Xray ${cur} is already the newest release"; return 0; fi
+    log "Xray ${cur:-?} -> ${tag#v}"
+  fi
   tmp="$(mktemp -d)"
   log "downloading Xray ${tag} (${ASSET}) ..."
   if ! curl -fsSL -m 180 -o "${tmp}/x.zip" "https://github.com/XTLS/Xray-core/releases/download/${tag}/${ASSET}" \
@@ -61,6 +67,7 @@ install_binary() {
   unzip -oq -j "${tmp}/x.zip" xray -d "$tmp" || { warn "unzip failed"; rm -rf "$tmp"; return 1; }
   install -m 755 "${tmp}/xray" "${XRAY_BIN}.new" && mv -f "${XRAY_BIN}.new" "$XRAY_BIN"
   rm -rf "$tmp"
+  BIN_CHANGED=1
   log "installed $("$XRAY_BIN" version 2>/dev/null | head -1)"
 }
 
@@ -112,7 +119,8 @@ if [ "$(envget XRAY_ENABLED)" = "1" ] && [ -n "$(envget XRAY_PRIVATE_KEY)" ] && 
   log "already configured (port $(envget XRAY_PORT), SNI $(envget XRAY_SNI)) - keeping keys and links unchanged"
   install_unit
   systemctl enable awg-xray >/dev/null 2>&1
-  if [ "$MODE" = "update" ]; then systemctl restart awg-xray; else systemctl is-active --quiet awg-xray || systemctl restart awg-xray; fi
+  # restart only when a NEW binary was installed (a restart briefly drops the Xray connections) or it is down
+  if [ "$BIN_CHANGED" = 1 ]; then systemctl restart awg-xray; else systemctl is-active --quiet awg-xray || systemctl restart awg-xray; fi
   open_firewall
   exit 0
 fi

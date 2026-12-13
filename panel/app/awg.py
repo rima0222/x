@@ -10,6 +10,8 @@ import tempfile
 import os
 import threading
 import time
+import hashlib
+import random
 from pathlib import Path
 from . import config
 
@@ -174,6 +176,17 @@ def remove_peer_from_conf(public_key: str):
     Path(config.WG_CONF_PATH).write_text("\n[Peer]\n".join(new_blocks))
 
 
+def junk_for(seed_text: str):
+    """Stable (per user) random junk pattern: (Jc, Jmin, Jmax) inside the ranges the AmneziaWG
+    docs / community installers use (Jc 3-6, Jmin 64-89, Jmax = Jmin+50..250)."""
+    digest = hashlib.sha256(("awg-junk:" + seed_text).encode()).digest()
+    r = random.Random(int.from_bytes(digest, "big"))
+    jc = r.randint(3, 6)
+    jmin = r.randint(64, 89)
+    jmax = jmin + r.randint(50, 250)
+    return jc, jmin, jmax
+
+
 def _opt(key: str, value: str) -> str:
     """One '[Interface]' line, or nothing when the value is not configured."""
     return f"{key} = {value}\n" if str(value or "").strip() != "" else ""
@@ -188,6 +201,10 @@ def build_client_config(
     address_line = f"{client_ip}/32"
     if client_ipv6:
         address_line += f", {client_ipv6}/128"
+    jc, jmin, jmax = (
+        junk_for(client_private_key) if config.RANDOMIZE_JUNK
+        else (config.AWG_JC, config.AWG_JMIN, config.AWG_JMAX)
+    )
     # field order matches what the AmneziaWG clients accept:
     # Jc, Jmin, Jmax, S1..S4, H1..H4, I1..I5
     iface = (
@@ -196,9 +213,9 @@ def build_client_config(
         f"Address = {address_line}\n"
         f"DNS = {config.DNS_SERVERS}\n"
         f"MTU = {config.CLIENT_MTU}\n"
-        f"Jc = {config.AWG_JC}\n"
-        f"Jmin = {config.AWG_JMIN}\n"
-        f"Jmax = {config.AWG_JMAX}\n"
+        f"Jc = {jc}\n"
+        f"Jmin = {jmin}\n"
+        f"Jmax = {jmax}\n"
         f"S1 = {config.AWG_S1}\n"
         f"S2 = {config.AWG_S2}\n"
         + _opt("S3", config.AWG_S3)

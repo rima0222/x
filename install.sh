@@ -2,7 +2,11 @@
 #
 # AmneziaWG Panel - one-line installer
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/rima0222/x/main/install.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/rima0222/x/main/install.sh | sudo bash                    # install, or update if installed
+#   curl -fsSL https://raw.githubusercontent.com/rima0222/x/main/install.sh | sudo bash -s -- status       # versions / health
+#   curl -fsSL https://raw.githubusercontent.com/rima0222/x/main/install.sh | sudo bash -s -- check        # + is a newer version available?
+#   curl -fsSL https://raw.githubusercontent.com/rima0222/x/main/install.sh | sudo bash -s -- uninstall    # remove everything
+# After the first install the same things are available as:  sudo awg-panel  (menu) | status | check | update | uninstall
 #
 set -euo pipefail
 
@@ -53,6 +57,17 @@ fi
 
 envget() { grep -E "^$1=" "${ETC_DIR}/panel.env" 2>/dev/null | head -1 | cut -d= -f2-; }
 
+# ---------- sub-commands ----------
+# install / update / upgrade (default) fall through to the normal flow below (an existing install is upgraded in place).
+# Everything else is handled by the management tool the first install put on this server.
+case "${1:-install}" in
+  install|update|upgrade) ;;
+  status|check|uninstall|obf|diag|restart|menu|version)
+    if [ -x /usr/local/bin/awg-panel ]; then exec /usr/local/bin/awg-panel "$@"; fi
+    err "the panel is not installed on this server (nothing to ${1})."; exit 1 ;;
+  *) err "unknown command '${1}'. Use: install | update | status | check | uninstall"; exit 2 ;;
+esac
+
 deploy_panel_code() {
   log "Deploying panel to ${INSTALL_DIR}..."
   SRC_DIR=""
@@ -64,6 +79,8 @@ deploy_panel_code() {
     log "Using local copy at ${SRC_DIR}"
     cp -r "${SRC_DIR}/panel/"* "$INSTALL_DIR/"
     [ -f "${SRC_DIR}/repair.sh" ] && cp "${SRC_DIR}/repair.sh" "${INSTALL_DIR}/repair.sh"
+    [ -f "${SRC_DIR}/uninstall.sh" ] && cp "${SRC_DIR}/uninstall.sh" "${INSTALL_DIR}/uninstall.sh"
+    [ -f "${SRC_DIR}/VERSION" ] && cp "${SRC_DIR}/VERSION" "${INSTALL_DIR}/VERSION"
   else
     # script was run standalone (curl | bash) - clone the full repo instead
     TMP_CLONE="$(mktemp -d)"
@@ -71,8 +88,13 @@ deploy_panel_code() {
     git clone --depth 1 --branch "$VERSION" "$REPO_URL" "$TMP_CLONE"
     cp -r "${TMP_CLONE}/panel/"* "$INSTALL_DIR/"
     [ -f "${TMP_CLONE}/repair.sh" ] && cp "${TMP_CLONE}/repair.sh" "${INSTALL_DIR}/repair.sh"
+    [ -f "${TMP_CLONE}/uninstall.sh" ] && cp "${TMP_CLONE}/uninstall.sh" "${INSTALL_DIR}/uninstall.sh"
+    [ -f "${TMP_CLONE}/VERSION" ] && cp "${TMP_CLONE}/VERSION" "${INSTALL_DIR}/VERSION"
     rm -rf "$TMP_CLONE"
   fi
+  # the one-command management tool:  sudo awg-panel
+  chmod +x "${INSTALL_DIR}"/ops/* "${INSTALL_DIR}/uninstall.sh" 2>/dev/null || true
+  install -m 755 "${INSTALL_DIR}/ops/awg-panel" /usr/local/bin/awg-panel 2>/dev/null || true
 
   log "Creating Python virtual environment and installing dependencies..."
   python3 -m venv "${INSTALL_DIR}/venv"
@@ -184,6 +206,8 @@ if [ -f "${ETC_DIR}/panel.env" ] && [ -f "$CONF_PATH" ] && [ "${AWG_REINSTALL:-0
   log "Existing installation detected - upgrading the panel code only."
   log "Server keys, port, obfuscation settings, users and admin login are NOT touched."
   deploy_panel_code
+  grep -q '^PANEL_REPO_URL=' "${ETC_DIR}/panel.env" || echo "PANEL_REPO_URL=${REPO_URL}" >> "${ETC_DIR}/panel.env"
+  grep -q '^PANEL_REPO_REF=' "${ETC_DIR}/panel.env" || echo "PANEL_REPO_REF=${VERSION}" >> "${ETC_DIR}/panel.env"
   install_service_unit
   systemctl enable awg-panel >/dev/null 2>&1 || true
   install_watchdog
@@ -196,9 +220,16 @@ if [ -f "${ETC_DIR}/panel.env" ] && [ -f "$CONF_PATH" ] && [ "${AWG_REINSTALL:-0
   if [ -f "${INSTALL_DIR}/repair.sh" ]; then
     bash "${INSTALL_DIR}/repair.sh" --if-needed || warn "Auto-repair skipped (see message above); the upgrade itself continues."
   fi
-  # second transport (Xray VLESS+Reality over TCP) for networks that block/throttle UDP. Never touches
-  # AmneziaWG or its users; if it cannot be installed the panel just keeps running as before.
-  bash "${INSTALL_DIR}/ops/xray-install.sh" || warn "Xray step failed (AmneziaWG is unaffected)."
+  # newest AmneziaWG kernel module + tools. Configs/keys/users are untouched; the tunnel is re-created only if a
+  # new version was really installed (users reconnect by themselves), and rolled back automatically on failure.
+  bash "${INSTALL_DIR}/ops/update-awg.sh" || warn "AmneziaWG package update step failed (the running tunnel is unaffected)."
+  # second transport (Xray VLESS+Reality over TCP) for networks that block/throttle UDP: installed if missing,
+  # binary updated to the newest release if a newer one exists. Never touches AmneziaWG or its users.
+  if [ "${AWG_XRAY_UPDATE:-1}" = "1" ]; then
+    bash "${INSTALL_DIR}/ops/xray-install.sh" --update-binary || warn "Xray step failed (AmneziaWG is unaffected)."
+  else
+    bash "${INSTALL_DIR}/ops/xray-install.sh" || warn "Xray step failed (AmneziaWG is unaffected)."
+  fi
   systemctl restart awg-panel   # 'enable --now' would NOT reload new code into a running service
   bash "${INSTALL_DIR}/ops/health.sh" >/dev/null 2>&1 || true   # also opens the panel port on the VPN interface
 
@@ -206,7 +237,7 @@ if [ -f "${ETC_DIR}/panel.env" ] && [ -f "$CONF_PATH" ] && [ "${AWG_REINSTALL:-0
   EXIST_PANEL_PORT="$(envget PANEL_PORT)"
   echo ""
   echo "=================================================================="
-  echo "Upgrade complete (version: ${VERSION})."
+  echo "Upgrade complete (panel v$(cat "${INSTALL_DIR}/VERSION" 2>/dev/null || echo '?'))."
   echo "=================================================================="
   echo "Panel:        https://${EXIST_ENDPOINT}:${EXIST_PANEL_PORT}"
   echo "Tunnel port:  $(envget AWG_PORT)   (unchanged)"
@@ -217,6 +248,7 @@ if [ -f "${ETC_DIR}/panel.env" ] && [ -f "$CONF_PATH" ] && [ "${AWG_REINSTALL:-0
     echo "Xray:         OFF (see messages above; retry: sudo bash ${INSTALL_DIR}/ops/xray-install.sh)"
   fi
   echo "Panel logs:   journalctl -u awg-panel -f"
+  echo "Manage:       sudo awg-panel          (menu)  |  awg-panel status | check | update | uninstall"
   echo "To wipe everything and set up from scratch instead, re-run with:"
   echo "  curl -fsSL <install.sh url> | sudo AWG_REINSTALL=1 bash"
   exit 0
@@ -453,6 +485,9 @@ PANEL_ONLINE_THRESHOLD=150
 EOF
 chmod 600 "${ETC_DIR}/panel.env"
 
+grep -q '^PANEL_REPO_URL=' "${ETC_DIR}/panel.env" || echo "PANEL_REPO_URL=${REPO_URL}" >> "${ETC_DIR}/panel.env"
+grep -q '^PANEL_REPO_REF=' "${ETC_DIR}/panel.env" || echo "PANEL_REPO_REF=${VERSION}" >> "${ETC_DIR}/panel.env"
+
 # ---------- 9b. Xray (VLESS+Reality, TCP) next to AmneziaWG ----------
 bash "${INSTALL_DIR}/ops/xray-install.sh" || warn "Xray step failed (AmneziaWG is unaffected)."
 
@@ -490,7 +525,8 @@ if [ "$(envget XRAY_ENABLED)" = "1" ]; then
 else
   echo "Xray:      OFF (retry: sudo bash ${INSTALL_DIR}/ops/xray-install.sh)"
 fi
-echo "Interface: ${IFACE}   Port: ${WG_PORT}   Version: ${VERSION}"
+echo "Interface: ${IFACE}   Port: ${WG_PORT}   Panel: v$(cat "${INSTALL_DIR}/VERSION" 2>/dev/null || echo '?')"
+echo "Manage:    sudo awg-panel          (menu)  |  awg-panel status | check | update | uninstall"
 if [ "$ENABLE_IPV6" = "1" ]; then
   echo "IPv6:      enabled (${AWG_SUBNET6})"
 else
