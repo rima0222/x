@@ -4,6 +4,7 @@ import signal
 import subprocess
 import threading
 import uuid
+import secrets
 import ipaddress
 import io
 import time
@@ -16,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import Optional, List
 
-from . import config, database, awg, auth, geo, xray
+from . import config, database, awg, auth, geo, xray, profile
 
 # A blocking cpu_percent(interval=0.2) holds a worker thread for 200 ms on EVERY call and the
 # thread pool only has 8 slots. cpu_percent(None) returns the average since the previous
@@ -1372,6 +1373,103 @@ def portal_config(peer_id: int = Depends(auth.require_peer)):
     if not row:
         raise HTTPException(404, "Not found")
     return awg.build_client_config(row["private_key"], row["ip_address"], row["preshared_key"], row["ipv6_address"])
+
+
+# ---------------- combined UDP+TCP profile (auto-switching) ----------------
+def _peer_row(peer_id: int):
+    with database.cursor() as cur:
+        cur.execute("SELECT * FROM peers WHERE id=?", (peer_id,))
+        row = cur.fetchone()
+    if not row:
+        raise HTTPException(404, "User not found")
+    return row
+
+
+def _sub_token(peer_id: int) -> str:
+    """Stable per-user token for the subscription URL (created on first use for new users)."""
+    with database.cursor() as cur:
+        cur.execute("SELECT sub_token FROM peers WHERE id=?", (peer_id,))
+        r = cur.fetchone()
+        if r and r["sub_token"]:
+            return r["sub_token"]
+        tok = secrets.token_urlsafe(18)
+        cur.execute("UPDATE peers SET sub_token=? WHERE id=?", (tok, peer_id))
+        return tok
+
+
+def _profile_response(row, fmt: str):
+    if not profile.available(row):
+        raise HTTPException(404, "Nothing to put in a profile on this server")
+    if profile.wants_clash("", fmt):
+        return PlainTextResponse(
+            profile.clash_yaml(row), media_type="text/yaml; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="vpn-auto.yaml"'},
+        )
+    if not xray.enabled():
+        raise HTTPException(404, "No Xray links: Xray is not enabled on this server")
+    return PlainTextResponse(profile.links_text(row))
+
+
+@app.get("/api/peers/{peer_id}/profile")
+def get_peer_profile(peer_id: int, format: str = "clash", _=Depends(auth.require_admin)):
+    return _profile_response(_peer_row(peer_id), format)
+
+
+@app.get("/api/peers/{peer_id}/sub")
+def get_peer_sub(peer_id: int, _=Depends(auth.require_admin)):
+    _peer_row(peer_id)
+    tok = _sub_token(peer_id)
+    return {"url": f"{config.PANEL_PUBLIC_URL}/sub/{tok}" if config.PANEL_PUBLIC_URL else None,
+            "clash": profile.available(_peer_row(peer_id)),
+            "awg_in_yaml": profile.awg_supported_in_yaml()}
+
+
+@app.get("/api/portal/profile")
+def portal_profile(format: str = "clash", peer_id: int = Depends(auth.require_peer)):
+    return _profile_response(_peer_row(peer_id), format)
+
+
+@app.get("/api/portal/sub")
+def portal_sub(peer_id: int = Depends(auth.require_peer)):
+    tok = _sub_token(peer_id)
+    return {"url": f"{config.PANEL_PUBLIC_URL}/sub/{tok}" if config.PANEL_PUBLIC_URL else None,
+            "clash": profile.available(_peer_row(peer_id)),
+            "awg_in_yaml": profile.awg_supported_in_yaml()}
+
+
+@app.get("/sub/{token}")
+def public_subscription(token: str, request: Request, format: str = ""):
+    """Subscription URL for apps that auto-update (needs a publicly trusted HTTPS address in front,
+    see PANEL_PUBLIC_URL). The token is a 144-bit random secret per user."""
+    if not token or len(token) > 64:
+        raise HTTPException(404, "Not found")
+    with database.cursor() as cur:
+        cur.execute(
+            """SELECT p.*, COALESCE(s.cumulative_rx,0) AS up, COALESCE(s.cumulative_tx,0) AS down
+               FROM peers p LEFT JOIN peer_stats s ON s.peer_id = p.id WHERE p.sub_token = ?""",
+            (token,),
+        )
+        row = cur.fetchone()
+    if not row:
+        raise HTTPException(404, "Not found")
+    now = database.now()
+    expired = row["expires_at"] and now > row["expires_at"]
+    over = row["data_limit_bytes"] and (row["up"] + row["down"]) > row["data_limit_bytes"]
+    if not row["enabled"] or expired or over:
+        raise HTTPException(403, "This account is disabled, expired or out of quota")
+    if not profile.available(row):
+        raise HTTPException(404, "Nothing to serve")
+    headers = {
+        # shown by most apps as a usage bar
+        "Subscription-Userinfo": f"upload={row['up']}; download={row['down']}; total={row['data_limit_bytes'] or 0}; expire={row['expires_at'] or 0}",
+        "Profile-Update-Interval": "6",
+        "Cache-Control": "no-store",
+    }
+    if profile.wants_clash(request.headers.get("user-agent", ""), format):
+        return PlainTextResponse(profile.clash_yaml(row), media_type="text/yaml; charset=utf-8", headers=headers)
+    if not xray.enabled():
+        raise HTTPException(404, "Nothing to serve")
+    return PlainTextResponse(profile.links_base64(row), headers=headers)
 
 
 @app.get("/api/portal/xray/links")

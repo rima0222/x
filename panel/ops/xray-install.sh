@@ -17,7 +17,11 @@ ENV_FILE="${ETC_DIR}/panel.env"
 INSTALL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)"
 XRAY_BIN=/usr/local/bin/awg-xray
 XRAY_CONF="${ETC_DIR}/xray.json"
-PINNED_VERSION="v26.11.9"     # used only if the GitHub API is unreachable
+# The Xray version this panel is tested with (ops/XRAY_VERSION). NOT "latest" on purpose: Xray >= 26.6 changed the
+# REALITY server so that third-party cores (Mihomo/Clash apps, and others) are rejected with "authentication failed".
+# Override at your own risk:  AWG_XRAY_VERSION=26.11.9 ...   or   AWG_XRAY_VERSION=latest ...
+PINNED_FILE="$(dirname "${BASH_SOURCE[0]}")/XRAY_VERSION"
+PINNED_VERSION="v$(tr -d 'v[:space:]' < "$PINNED_FILE" 2>/dev/null)"; [ "$PINNED_VERSION" = "v" ] && PINNED_VERSION="v26.3.27"
 SNI_CANDIDATES="www.speedtest.net dl.google.com www.samsung.com www.nvidia.com www.amd.com www.asus.com addons.mozilla.org"
 
 log()  { echo "[xray] $*"; }
@@ -44,13 +48,19 @@ esac
 
 install_binary() {
   command -v unzip >/dev/null 2>&1 || { apt-get install -y unzip >/dev/null 2>&1 || { warn "unzip missing"; return 1; }; }
-  local tag tmp
-  tag="$(curl -fsSL -m 20 https://api.github.com/repos/XTLS/Xray-core/releases/latest 2>/dev/null | grep -m1 '"tag_name"' | sed -E 's/.*"(v[0-9][^"]*)".*/\1/')"
-  tag="${tag:-$PINNED_VERSION}"
+  local tag tmp want="${AWG_XRAY_VERSION:-$PINNED_VERSION}"
+  if [ "$want" = "latest" ]; then
+    tag="$(curl -fsSL -m 20 https://api.github.com/repos/XTLS/Xray-core/releases/latest 2>/dev/null | grep -m1 '"tag_name"' | sed -E 's/.*"(v[0-9][^"]*)".*/\1/')"
+    tag="${tag:-$PINNED_VERSION}"
+    warn "using the NEWEST Xray (${tag}), not the tested ${PINNED_VERSION}: Mihomo/Clash-based apps may not connect."
+  else
+    tag="v${want#v}"
+    [ "$tag" != "$PINNED_VERSION" ] && warn "using Xray ${tag} instead of the tested ${PINNED_VERSION}."
+  fi
   if [ "$MODE" = "update" ] && [ -x "$XRAY_BIN" ]; then
     local cur; cur="$("$XRAY_BIN" version 2>/dev/null | head -1 | awk '{print $2}')"
     if [ -n "$cur" ] && [ "$cur" = "${tag#v}" ]; then log "Xray ${cur} is already the newest release"; return 0; fi
-    log "Xray ${cur:-?} -> ${tag#v}"
+    if [ "$tag" = "$PINNED_VERSION" ]; then log "Xray ${cur:-?} -> ${tag#v} (the version this panel is tested with)"; else log "Xray ${cur:-?} -> ${tag#v}"; fi
   fi
   tmp="$(mktemp -d)"
   log "downloading Xray ${tag} (${ASSET}) ..."

@@ -409,6 +409,58 @@ async function loadXrayBlock(peerId) {
   hint.className = "hint";
   hint.textContent = "Works over TCP/443 and looks like normal HTTPS. Apps: v2rayNG (Android), Hiddify (all), Streisand / V2Box / Shadowrocket (iOS), v2rayN (Windows). Try TCP first; XHTTP is the fallback.";
   box.appendChild(hint);
+  // one profile that holds UDP + TCP and switches by itself (Clash/Mihomo apps), or the plain links (v2rayNG/Hiddify)
+  const auto = document.createElement("div");
+  auto.className = "xray-item";
+  const at = document.createElement("strong");
+  at.textContent = "Auto-switching profile (UDP + TCP)";
+  const ah = document.createElement("p");
+  ah.className = "hint";
+  ah.textContent = "For FlClash / Clash Verge Rev / Clash Mi: one import, the app uses the fastest method that works and moves to TCP by itself if UDP is limited. Apps that only know VLESS (v2rayNG, Hiddify, Streisand, V2Box) use the links below.";
+  const row = document.createElement("div");
+  row.className = "modal-actions";
+  const getText = async (fmt) => {
+    const r = await fetch(`/api/peers/${peerId}/profile?format=${fmt}`, { headers: authHeaders(false) });
+    if (!r.ok) throw new Error("profile not available");
+    return r.text();
+  };
+  const bDl = document.createElement("button");
+  bDl.className = "btn-primary";
+  bDl.textContent = "Download .yaml";
+  bDl.onclick = async () => {
+    try {
+      const txt = await getText("clash");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([txt], { type: "text/yaml" }));
+      a.download = "vpn-auto.yaml";
+      a.click();
+    } catch (e) { alert("Could not build the profile: " + e.message); }
+  };
+  const bCp = document.createElement("button");
+  bCp.className = "btn-primary";
+  bCp.textContent = "Copy profile";
+  bCp.onclick = async () => { try { copyToClipboard(await getText("clash"), bCp); } catch (e) { alert(e.message); } };
+  const bLk = document.createElement("button");
+  bLk.className = "btn-primary";
+  bLk.textContent = "Copy all links";
+  bLk.onclick = () => copyToClipboard(links.map((l) => l.url).join("\n"), bLk);
+  row.append(bDl, bCp, bLk);
+  auto.append(at, ah, row);
+  box.appendChild(auto);
+  try {
+    const sr = await fetch(`/api/peers/${peerId}/sub`, { headers: authHeaders(false) });
+    const sj = sr.ok ? await sr.json() : null;
+    if (sj && sj.url) {
+      const st = document.createElement("textarea");
+      st.readOnly = true; st.rows = 2; st.value = sj.url;
+      const sb = document.createElement("button");
+      sb.className = "btn-primary";
+      sb.textContent = "Copy subscription URL (auto-update)";
+      sb.onclick = () => copyToClipboard(sj.url, sb);
+      auto.append(st, sb);
+    }
+  } catch (e) { /* no subscription URL configured */ }
+
   links.forEach((l, i) => {
     const wrap = document.createElement("div");
     wrap.className = "xray-item";

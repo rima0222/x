@@ -43,7 +43,8 @@ local_panel_ver()  { cat "${INSTALL_DIR}/VERSION" 2>/dev/null | tr -d '[:space:]
 remote_panel_ver() { curl -fsSL -m 10 "$(raw_url VERSION)" 2>/dev/null | tr -d '[:space:]'; }
 xray_bin()         { local b; b="$(envget XRAY_BIN)"; echo "${b:-$XRAY_BIN_DEFAULT}"; }
 local_xray_ver()   { local b; b="$(xray_bin)"; [ -x "$b" ] && "$b" version 2>/dev/null | head -1 | awk '{print $2}' || echo ""; }
-remote_xray_ver()  { curl -fsSL -m 10 https://api.github.com/repos/XTLS/Xray-core/releases/latest 2>/dev/null | grep -m1 '"tag_name"' | sed -E 's/.*"v?([0-9][^"]*)".*/\1/'; }
+# the Xray version this panel release is tested with (NOT the newest on GitHub: newer cores break some client apps)
+recommended_xray_ver() { tr -d 'v[:space:]' < "${INSTALL_DIR}/ops/XRAY_VERSION" 2>/dev/null; }
 svc() { if systemctl is-active --quiet "$1" 2>/dev/null; then c_ok "active"; else c_bad "not running"; fi; }
 
 user_count() {
@@ -91,10 +92,11 @@ cmd_status() { # $1 = net | nonet
     lx="$(local_xray_ver)"
     printf 'Xray          v%s   %s   TCP %s%s   SNI %s' "${lx:-?}" "$(svc awg-xray)" "$(envget XRAY_PORT)" \
       "$([ "$(envget XRAY_XHTTP_PORT)" != 0 ] && [ -n "$(envget XRAY_XHTTP_PORT)" ] && echo ", XHTTP $(envget XRAY_XHTTP_PORT)")" "$(envget XRAY_SNI)"
-    if [ "$net" = net ]; then
-      rx="$(remote_xray_ver)"
-      if [ -n "$rx" ] && [ -n "$lx" ] && ver_gt "$rx" "$lx"; then printf '   -> %s v%s available' "$(c_warn UPDATE)" "$rx"
-      elif [ -n "$rx" ]; then printf '   %s' "$(c_ok 'up to date')"; fi
+    rx="$(recommended_xray_ver)"
+    if [ -n "$rx" ] && [ -n "$lx" ]; then
+      if [ "$lx" = "$rx" ]; then printf '   %s' "$(c_ok 'tested version')"
+      elif ver_gt "$rx" "$lx"; then printf '   -> %s v%s (tested) available' "$(c_warn UPDATE)" "$rx"
+      else printf '   %s' "$(c_warn "newer than the tested v${rx}: Clash/Mihomo apps may fail to connect -> 'awg-panel update xray'")"; fi
     fi
     echo
   else

@@ -65,6 +65,11 @@ XRAY_PRIVATE_KEY = get("XRAY_PRIVATE_KEY", "")
 XRAY_PUBLIC_KEY = get("XRAY_PUBLIC_KEY", "")
 XRAY_SHORT_ID = get("XRAY_SHORT_ID", "")
 XRAY_FP = get("XRAY_FP", "chrome")
+# Xray >= 26.7.11 silently rejects every REALITY client that reports a version older than 26.3.27 unless the
+# server sets minClientVer. Third-party cores (Mihomo/Clash apps, sing-box/Hiddify) and older Xray-based apps
+# (v2rayNG builds, ...) report older versions, so without this they all fail with "authentication failed".
+# "" = leave it to Xray's built-in minimum (strict).
+XRAY_MIN_CLIENT_VER = get("XRAY_MIN_CLIENT_VER", "1.0.0")
 
 # Per-user junk-packet pattern. Jc/Jmin/Jmax only exist on the CLIENT side (a plain WireGuard server
 # even ignores them), so every generated client config gets its own stable random values: there is no
@@ -90,6 +95,10 @@ AWG_I5 = get("AWG_I5", "")
 DB_PATH = get("PANEL_DB_PATH", "/etc/awg-panel/panel.db")
 JWT_SECRET = get("PANEL_JWT_SECRET", "change-me")
 PANEL_PORT = int(get("PANEL_PORT", "8787"))
+# Public HTTPS base URL that clients can fetch subscriptions from, e.g. https://sub.example.com
+# Needs a certificate that apps trust (the panel's own certificate is self-signed). Empty = no subscription URL
+# is shown; users import the profile as a file / pasted text instead (auto-switching still works).
+PANEL_PUBLIC_URL = get("PANEL_PUBLIC_URL", "").rstrip("/")
 ADMIN_USERNAME = get("PANEL_ADMIN_USER", "admin")
 ADMIN_PASSWORD_HASH = get("PANEL_ADMIN_PASSWORD_HASH", "")
 STATS_POLL_INTERVAL = float(get("PANEL_STATS_INTERVAL", "10"))

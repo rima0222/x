@@ -21,7 +21,7 @@ echo "systemctl $*" >> "$T_LOG"; case "$1" in is-active) exit 0 ;; esac; exit 0
 STUB
 cat > "$T/stubs/xraybin" <<'STUB'
 #!/bin/bash
-echo "Xray ${FAKE_XRAY_LOCAL:-26.11.9} (Xray, Penetrates Everything.)"
+echo "Xray ${FAKE_XRAY_LOCAL:-26.3.27} (Xray, Penetrates Everything.)"
 STUB
 cat > "$T/stubs/git" <<'STUB'
 #!/bin/bash
@@ -48,25 +48,28 @@ XRAY_SNI=dl.google.com
 PANEL_REPO_URL=https://github.com/rima0222/x.git
 PANEL_REPO_REF=main
 EOT
-echo 14 > "$T/opt/VERSION"
+echo 14 > "$T/opt/VERSION"; mkdir -p "$T/opt/ops"; echo 26.3.27 > "$T/opt/ops/XRAY_VERSION"
 
 out="$(bash "$CLI" status 2>&1)"
 echo "$out" | grep -q "Panel         v14" || fail "panel version: $out"
 echo "$out" | grep -q "AmneziaWG 1.x (classic)" || fail "profile: $out"
-echo "$out" | grep -q "Xray          v26.11.9" && echo "$out" | grep -q "SNI dl.google.com" || fail "xray line: $out"
+echo "$out" | grep -q "Xray          v26.3.27" && echo "$out" | grep -q "SNI dl.google.com" && echo "$out" | grep -q "tested version" || fail "xray line: $out"
 echo "$out" | grep -q "TCP 443, XHTTP 8443" || fail "ports: $out"
 echo "CHECK 2 ok: status shows panel/Xray/AmneziaWG versions, ports, profile"
 
 # --- 3: check -> update detection ---
-out="$(FAKE_REMOTE_VERSION=15 FAKE_XRAY=26.12.1 bash "$CLI" check 2>&1)"
+out="$(FAKE_REMOTE_VERSION=15 bash "$CLI" check 2>&1)"
 echo "$out" | grep -q "UPDATE.*v15 available" || fail "panel update not detected: $out"
-echo "$out" | grep -q "UPDATE.*v26.12.1 available" || fail "xray update not detected: $out"
+out="$(FAKE_XRAY_LOCAL=26.11.9 bash "$CLI" status 2>&1)"
+echo "$out" | grep -q "newer than the tested v26.3.27" || fail "a too-new Xray must be flagged: $out"
+out="$(FAKE_XRAY_LOCAL=25.12.8 bash "$CLI" status 2>&1)"
+echo "$out" | grep -q "UPDATE.*v26.3.27 (tested) available" || fail "an older Xray must be offered the tested version: $out"
 out="$(FAKE_REMOTE_VERSION=14 bash "$CLI" check 2>&1)"
 echo "$out" | grep -q "Panel         v14   up to date" || fail "up-to-date not shown: $out"
 out="$(FAKE_REMOTE_VERSION=9 bash "$CLI" check 2>&1)"; echo "$out" | grep -q "up to date" || fail "an OLDER remote must not be offered as update: $out"
 out="$(FAKE_REMOTE_VERSION=14.1 bash "$CLI" check 2>&1)"; echo "$out" | grep -q "UPDATE.*v14.1" || fail "14.1 > 14: $out"
 out="$(bash "$CLI" check 2>&1)"; echo "$out" | grep -q "could not reach" || fail "offline case: $out"
-echo "CHECK 3 ok: 'check' flags newer panel/Xray, ignores older, handles 14.1>14 and offline"
+echo "CHECK 3 ok: 'check' flags newer panel, tested-vs-too-new/old Xray, ignores older, handles 14.1>14 and offline"
 
 # --- 4: obf ---
 out="$(bash "$CLI" obf show 2>&1)"; echo "$out" | grep -q "classic" || fail "obf show: $out"

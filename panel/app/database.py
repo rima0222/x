@@ -1,6 +1,7 @@
 import sqlite3
 import time
 import uuid
+import secrets
 import threading
 from pathlib import Path
 from contextlib import contextmanager
@@ -102,6 +103,7 @@ def init_db():
             ("peers", "account_number", "INTEGER"),
             ("peers", "bandwidth_limit_kbps", "INTEGER"),
             ("peers", "xray_uuid", "TEXT"),
+            ("peers", "sub_token", "TEXT"),
             ("ip_geo_cache", "lat", "REAL"),
             ("ip_geo_cache", "lon", "REAL"),
         ]
@@ -114,6 +116,9 @@ def init_db():
         # every existing user also gets an Xray UUID (same quota/expiry as the AmneziaWG side)
         for r in _conn.execute("SELECT id FROM peers WHERE xray_uuid IS NULL OR xray_uuid = ''").fetchall():
             _conn.execute("UPDATE peers SET xray_uuid=? WHERE id=?", (str(uuid.uuid4()), r["id"]))
+        for r in _conn.execute("SELECT id FROM peers WHERE sub_token IS NULL OR sub_token = ''").fetchall():
+            _conn.execute("UPDATE peers SET sub_token=? WHERE id=?", (secrets.token_urlsafe(18), r["id"]))
+        _conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_peers_sub_token ON peers(sub_token)")
         _conn.commit()
 
         # backfill account_number for peers created before this field existed

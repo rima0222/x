@@ -1,4 +1,4 @@
-# AmneziaWG Panel  (v14: AmneziaWG + Xray Reality + one-command management)
+# AmneziaWG Panel  (v15: AmneziaWG + Xray Reality + auto UDP/TCP switching)
 
 One panel, two ways to connect. Every user gets BOTH:
 
@@ -38,6 +38,26 @@ What an update does (existing installation):
   was really installed (users reconnect by themselves, no config changes), verified, rolled back if it fails
 * Xray -> newest release (SHA-256 checked); restarted only if a newer binary was installed
 * nothing happens (and nobody is disconnected) when everything is already the newest
+
+## UDP limited on your network? One profile that switches by itself
+
+Every user also gets an **auto-switching profile** (panel -> user -> Config -> *Download .yaml*, or the user portal).
+It contains AmneziaWG (UDP) + Xray Reality TCP + Reality XHTTP. Import it once into a Clash/Mihomo-based app
+(FlClash, Clash Verge Rev, Clash Mi): the app keeps probing all three, uses the fastest one that works and moves to TCP
+on its own when UDP is throttled or blocked. (Tested with the real Mihomo: with the UDP port dead, the group moved to
+Reality-TCP by itself and data flowed.) Apps that only speak VLESS (v2rayNG, Hiddify, Streisand, V2Box) use the vless:// links.
+The AmneziaWG entry is included for the classic obfuscation profile; with the 2.0 profile the YAML holds the TCP entries only
+and the .conf for the Amnezia app stays as it is.
+
+Optional auto-update URL: set `PANEL_PUBLIC_URL=https://sub.your-domain.com` in `/etc/awg-panel/panel.env` (needs a certificate
+that apps trust, e.g. a domain behind Caddy/Cloudflare; the panel's own certificate is self-signed). Then the panel shows
+`https://sub.your-domain.com/sub/<token>` per user.
+
+## Xray version
+
+The installer uses the version in `ops/XRAY_VERSION` (26.3.27), not "latest": Xray >= 26.6 changed the REALITY server so that
+Mihomo/Clash-based clients are rejected (we measured: 26.3.27 works, 26.6.27 and newer fail). `awg-panel check` tells you if the
+installed Xray differs; `awg-panel update xray` moves it to the tested version. Override at your own risk with `AWG_XRAY_VERSION`.
 
 ## Traffic pattern (anti-DPI)
 

@@ -226,6 +226,36 @@ async function loadPortalXray(base) {
   hint.className = "hint";
   hint.textContent = "Install v2rayNG (Android), Hiddify (any device) or Streisand / V2Box (iPhone), then import this link or scan the QR code. Try TCP first.";
   box.appendChild(hint);
+  const auto = document.createElement("div");
+  auto.className = "xray-item";
+  const at = document.createElement("strong");
+  at.textContent = "Auto-switching profile (UDP + TCP)";
+  const ah = document.createElement("p");
+  ah.className = "hint";
+  ah.textContent = "For FlClash / Clash Verge Rev / Clash Mi: import once. The app picks the fastest method that works and switches to TCP by itself if UDP is limited on your network.";
+  const getText = async () => {
+    const r = await fetch(`${base}/api/portal/profile?format=clash`, { headers: authHeaders() });
+    if (!r.ok) throw new Error("profile not available");
+    return r.text();
+  };
+  const flash = (btn, msg) => { const o = btn.textContent; btn.textContent = msg; setTimeout(() => { btn.textContent = o; }, 1200); };
+  const bDl = document.createElement("button");
+  bDl.textContent = "Download profile (.yaml)";
+  bDl.onclick = async () => {
+    try {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([await getText()], { type: "text/yaml" }));
+      a.download = "vpn-auto.yaml"; a.click();
+    } catch (e) { alert(e.message); }
+  };
+  const bCp = document.createElement("button");
+  bCp.textContent = "Copy profile";
+  bCp.onclick = async () => {
+    try { await navigator.clipboard.writeText(await getText()); flash(bCp, "Copied!"); } catch (e) { alert("Copy failed: " + e.message); }
+  };
+  auto.append(at, ah, bDl, bCp);
+  box.appendChild(auto);
+
   links.forEach((l, i) => {
     const wrap = document.createElement("div");
     wrap.className = "xray-item";

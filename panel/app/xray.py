@@ -81,6 +81,8 @@ def build_server_config(users: list) -> dict:
         "privateKey": config.XRAY_PRIVATE_KEY,
         "shortIds": [config.XRAY_SHORT_ID],
     }
+    if config.XRAY_MIN_CLIENT_VER:
+        reality["minClientVer"] = config.XRAY_MIN_CLIENT_VER
     inbounds = [{
         "tag": "api", "listen": "127.0.0.1", "port": int(config.XRAY_API.rsplit(":", 1)[1]),
         "protocol": "dokodemo-door", "settings": {"address": "127.0.0.1"},
